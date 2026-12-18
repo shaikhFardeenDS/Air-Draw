@@ -1,0 +1,660 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Air-Draw Canvas</title>
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4/hands.js" crossorigin="anonymous"></script>
+  <style>
+    :root {
+      color-scheme: only dark;
+      --accent: #facc15;
+      --panel: rgba(17, 20, 28, 0.78);
+      --border: rgba(255, 255, 255, 0.14);
+      --text: #f3f4f6;
+      --muted: #9ca3af;
+    }
+
+    * { box-sizing: border-box; }
+
+    html, body {
+      margin: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #0b0d12;
+      color: var(--text);
+      font-family: system-ui, -apple-system, sans-serif;
+    }
+
+    #stage {
+      position: relative;
+      width: 100vw;
+      height: 100dvh;
+    }
+
+    #video, canvas {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+    }
+
+    #video {
+      object-fit: cover;
+      transform: scaleX(-1);
+    }
+
+    #draw-canvas, #overlay-canvas {
+      pointer-events: none;
+    }
+
+    #toolbar {
+      position: fixed;
+      top: 14px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 10;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      max-width: calc(100vw - 24px);
+      padding: 8px 14px;
+      border-radius: 16px;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      backdrop-filter: blur(12px);
+      color-scheme: dark;
+      accent-color: var(--accent);
+    }
+
+    .colors {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+    }
+
+    .swatch {
+      width: 26px;
+      height: 26px;
+      padding: 0;
+      border-radius: 50%;
+      border: 2px solid rgba(255, 255, 255, 0.28);
+      background: var(--swatch);
+      cursor: pointer;
+      transition: transform 0.14s ease, box-shadow 0.14s ease;
+    }
+
+    .swatch:hover,
+    .swatch.hovering {
+      transform: scale(1.16);
+    }
+
+    .swatch.active {
+      border-color: #fff;
+      box-shadow: 0 0 0 2px #0b0d12, 0 0 0 4px var(--swatch);
+    }
+
+    .divider {
+      width: 1px;
+      height: 22px;
+      background: var(--border);
+    }
+
+    label.size-wrap {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 12px;
+      color: var(--muted);
+    }
+
+    #size-slider {
+      width: 84px;
+      cursor: pointer;
+      accent-color: var(--accent);
+    }
+
+    #size-val {
+      min-width: 20px;
+      text-align: right;
+      color: var(--text);
+      font-variant-numeric: tabular-nums;
+    }
+
+    button.btn {
+      padding: 6px 11px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: rgba(255, 255, 255, 0.08);
+      color: var(--text);
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    button.btn:hover {
+      background: rgba(255, 255, 255, 0.16);
+    }
+
+    button.btn[aria-pressed="true"] {
+      background: rgba(255, 255, 255, 0.22);
+      border-color: rgba(255, 255, 255, 0.45);
+    }
+
+    #mode-badge {
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.05em;
+      background: rgba(156, 163, 175, 0.18);
+      color: #d1d5db;
+      border: 1px solid rgba(156, 163, 175, 0.35);
+    }
+
+    #mode-badge[data-mode="DRAW"] {
+      background: rgba(74, 222, 128, 0.18);
+      color: #86efac;
+      border-color: rgba(74, 222, 128, 0.45);
+    }
+
+    #mode-badge[data-mode="ERASE"] {
+      background: rgba(248, 113, 113, 0.2);
+      color: #fca5a5;
+      border-color: rgba(248, 113, 113, 0.45);
+    }
+
+    #mode-badge[data-mode="HOVER"] {
+      background: rgba(34, 211, 238, 0.18);
+      color: #67e8f9;
+      border-color: rgba(34, 211, 238, 0.45);
+    }
+
+    #mode-badge[data-mode="SIZE"] {
+      background: rgba(250, 204, 21, 0.18);
+      color: #fde047;
+      border-color: rgba(250, 204, 21, 0.45);
+    }
+
+    #status-card {
+      position: fixed;
+      inset: 0;
+      z-index: 20;
+      display: grid;
+      place-items: center;
+      padding: 24px;
+      background: rgba(11, 13, 18, 0.88);
+    }
+
+    #status-card[hidden] { display: none; }
+
+    .card-box {
+      max-width: 420px;
+      padding: 24px;
+      border-radius: 16px;
+      background: #151923;
+      border: 1px solid var(--border);
+      text-align: center;
+      line-height: 1.5;
+    }
+
+    .card-box h2 {
+      margin: 0 0 8px;
+      font-size: 18px;
+    }
+
+    .card-box p {
+      margin: 0 0 16px;
+      font-size: 14px;
+      color: var(--muted);
+    }
+
+    @supports not (accent-color: auto) {
+      #size-slider { background: #374151; border-radius: 4px; height: 6px; }
+    }
+  </style>
+</head>
+<body>
+  <div id="stage">
+    <video id="video" autoplay playsinline muted></video>
+    <canvas id="draw-canvas"></canvas>
+    <canvas id="overlay-canvas"></canvas>
+  </div>
+
+  <div id="toolbar" role="toolbar" aria-label="Drawing controls">
+    <div class="colors" id="color-list">
+      <button type="button" class="swatch active" data-color="#facc15" style="--swatch:#facc15" aria-label="Yellow" title="Yellow"></button>
+      <button type="button" class="swatch" data-color="#22d3ee" style="--swatch:#22d3ee" aria-label="Cyan" title="Cyan"></button>
+      <button type="button" class="swatch" data-color="#e879f9" style="--swatch:#e879f9" aria-label="Magenta" title="Magenta"></button>
+      <button type="button" class="swatch" data-color="#4ade80" style="--swatch:#4ade80" aria-label="Green" title="Green"></button>
+      <button type="button" class="swatch" data-color="#f87171" style="--swatch:#f87171" aria-label="Red" title="Red"></button>
+      <button type="button" class="swatch" data-color="#ffffff" style="--swatch:#ffffff" aria-label="White" title="White"></button>
+    </div>
+
+    <div class="divider"></div>
+
+    <label class="size-wrap" for="size-slider">
+      Size
+      <input id="size-slider" type="range" min="2" max="28" value="6" />
+      <span id="size-val">6</span>
+    </label>
+
+    <div class="divider"></div>
+
+    <button type="button" class="btn" id="skeleton-btn" aria-pressed="true">Skeleton: ON</button>
+    <button type="button" class="btn" id="clear-btn">Clear</button>
+    <button type="button" class="btn" id="save-btn">Save PNG</button>
+
+    <span id="mode-badge" data-mode="NO HAND">NO HAND</span>
+  </div>
+
+  <div id="status-card">
+    <div class="card-box">
+      <h2 id="status-title">Starting camera &amp; hand tracking…</h2>
+      <p id="status-msg">Please allow webcam access when prompted.</p>
+      <button type="button" class="btn" id="retry-btn" hidden>Retry Camera</button>
+    </div>
+  </div>
+
+  <script>
+    const video = document.getElementById('video');
+    const drawCanvas = document.getElementById('draw-canvas');
+    const overlayCanvas = document.getElementById('overlay-canvas');
+    const drawCtx = drawCanvas.getContext('2d');
+    const overlayCtx = overlayCanvas.getContext('2d');
+
+    const toolbar = document.getElementById('toolbar');
+    const swatches = [...document.querySelectorAll('.swatch')];
+    const sizeSlider = document.getElementById('size-slider');
+    const sizeVal = document.getElementById('size-val');
+    const skeletonBtn = document.getElementById('skeleton-btn');
+    const clearBtn = document.getElementById('clear-btn');
+    const saveBtn = document.getElementById('save-btn');
+    const modeBadge = document.getElementById('mode-badge');
+    const statusCard = document.getElementById('status-card');
+    const statusTitle = document.getElementById('status-title');
+    const statusMsg = document.getElementById('status-msg');
+    const retryBtn = document.getElementById('retry-btn');
+
+    let activeColor = '#facc15';
+    let brushSize = Number(sizeSlider.value);
+    let showSkeleton = true;
+    let smoothTip = null;
+    let smoothPalm = null;
+    let lastDraw = null;
+    let prevMid = null;
+    let hoveredSwatch = null;
+    let hoverTimer = null;
+    let busy = false;
+
+    const SMOOTH_ALPHA = 0.42;
+
+    function resizeCanvases() {
+      const w = window.innerWidth;
+      const h = window.innerHeight;
+      if (drawCanvas.width === w && drawCanvas.height === h) return;
+
+      let snapshot = null;
+      if (drawCanvas.width > 0 && drawCanvas.height > 0) {
+        snapshot = document.createElement('canvas');
+        snapshot.width = drawCanvas.width;
+        snapshot.height = drawCanvas.height;
+        snapshot.getContext('2d').drawImage(drawCanvas, 0, 0);
+      }
+
+      drawCanvas.width = w;
+      drawCanvas.height = h;
+      overlayCanvas.width = w;
+      overlayCanvas.height = h;
+
+      if (snapshot) drawCtx.drawImage(snapshot, 0, 0, w, h);
+    }
+
+    window.addEventListener('resize', resizeCanvases);
+    resizeCanvases();
+
+    function selectColor(color) {
+      activeColor = color;
+      document.documentElement.style.setProperty('--accent', color);
+      swatches.forEach((btn) => btn.classList.toggle('active', btn.dataset.color === color));
+    }
+
+    swatches.forEach((btn) => {
+      btn.addEventListener('click', () => selectColor(btn.dataset.color));
+    });
+
+    function setBrushSize(size) {
+      brushSize = Math.min(28, Math.max(2, Math.round(size)));
+      sizeSlider.value = String(brushSize);
+      sizeVal.textContent = String(brushSize);
+    }
+
+    sizeSlider.addEventListener('input', () => setBrushSize(Number(sizeSlider.value)));
+
+    skeletonBtn.addEventListener('click', () => {
+      showSkeleton = !showSkeleton;
+      skeletonBtn.setAttribute('aria-pressed', String(showSkeleton));
+      skeletonBtn.textContent = `Skeleton: ${showSkeleton ? 'ON' : 'OFF'}`;
+    });
+
+    clearBtn.addEventListener('click', () => {
+      drawCtx.clearRect(0, 0, drawCanvas.width, drawCanvas.height);
+    });
+
+    saveBtn.addEventListener('click', () => {
+      const link = document.createElement('a');
+      link.download = `air-draw-${Date.now()}.png`;
+      link.href = drawCanvas.toDataURL('image/png');
+      link.click();
+    });
+
+    function setMode(mode) {
+      if (modeBadge.dataset.mode !== mode) {
+        modeBadge.dataset.mode = mode;
+        modeBadge.textContent = mode;
+      }
+    }
+
+    function dist(a, b) {
+      return Math.hypot(a.x - b.x, a.y - b.y);
+    }
+
+    function classifyGesture(lm) {
+      // Compare tip-to-wrist vs PIP-to-wrist distance so slight hand tilt stays accurate.
+      const wrist = lm[0];
+      const fingers = [
+        [8, 6],   // index
+        [12, 10], // middle
+        [16, 14], // ring
+        [20, 18], // pinky
+      ];
+      const up = fingers.map(([tip, pip]) => dist(lm[tip], wrist) > dist(lm[pip], wrist) * 1.1);
+      const upCount = up.filter(Boolean).length;
+
+      if (upCount === 0) return 'ERASE';
+      if (up[0] && upCount === 1) return 'DRAW';
+      // OK/pinch gesture (index curved toward thumb while middle, ring, pinky stay up)
+      if (!up[0] && up[1] && up[2] && up[3]) return 'SIZE';
+      return 'HOVER';
+    }
+
+    // Match CSS object-fit: cover + scaleX(-1) on the underlying <video>.
+    function toScreen(lm) {
+      const cw = overlayCanvas.width;
+      const ch = overlayCanvas.height;
+      const vw = video.videoWidth || cw;
+      const vh = video.videoHeight || ch;
+      const scale = Math.max(cw / vw, ch / vh);
+      const ox = (cw - vw * scale) / 2;
+      const oy = (ch - vh * scale) / 2;
+      return {
+        x: (1 - lm.x) * vw * scale + ox,
+        y: lm.y * vh * scale + oy,
+      };
+    }
+
+    function smoothPoint(prev, next) {
+      if (!prev) return { x: next.x, y: next.y };
+      return {
+        x: SMOOTH_ALPHA * next.x + (1 - SMOOTH_ALPHA) * prev.x,
+        y: SMOOTH_ALPHA * next.y + (1 - SMOOTH_ALPHA) * prev.y,
+      };
+    }
+
+    function resetStroke() {
+      lastDraw = null;
+      prevMid = null;
+    }
+
+    function clearHoverSelection() {
+      if (hoveredSwatch) hoveredSwatch.classList.remove('hovering');
+      hoveredSwatch = null;
+      clearTimeout(hoverTimer);
+      hoverTimer = null;
+    }
+
+    function handleSwatchHover(pt) {
+      const hit = swatches.find((btn) => {
+        const r = btn.getBoundingClientRect();
+        return pt.x >= r.left && pt.x <= r.right && pt.y >= r.top && pt.y <= r.bottom;
+      }) || null;
+
+      if (hit !== hoveredSwatch) {
+        clearHoverSelection();
+        if (hit) {
+          hoveredSwatch = hit;
+          hit.classList.add('hovering');
+          hoverTimer = setTimeout(() => {
+            selectColor(hit.dataset.color);
+            hit.classList.remove('hovering');
+          }, 160);
+        }
+      }
+
+      const tb = toolbar.getBoundingClientRect();
+      return pt.x >= tb.left && pt.x <= tb.right && pt.y >= tb.top && pt.y <= tb.bottom;
+    }
+
+    function drawSmoothSegment(pt) {
+      drawCtx.save();
+      drawCtx.globalCompositeOperation = 'source-over';
+      drawCtx.strokeStyle = activeColor;
+      drawCtx.lineWidth = brushSize;
+      drawCtx.lineCap = 'round';
+      drawCtx.lineJoin = 'round';
+
+      if (!lastDraw) {
+        drawCtx.beginPath();
+        drawCtx.arc(pt.x, pt.y, brushSize / 2, 0, Math.PI * 2);
+        drawCtx.fillStyle = activeColor;
+        drawCtx.fill();
+        lastDraw = pt;
+        prevMid = pt;
+      } else {
+        const mid = { x: (lastDraw.x + pt.x) / 2, y: (lastDraw.y + pt.y) / 2 };
+        drawCtx.beginPath();
+        drawCtx.moveTo(prevMid.x, prevMid.y);
+        drawCtx.quadraticCurveTo(lastDraw.x, lastDraw.y, mid.x, mid.y);
+        drawCtx.stroke();
+        lastDraw = pt;
+        prevMid = mid;
+      }
+      drawCtx.restore();
+    }
+
+    function drawSkeleton(lm) {
+      const pts = lm.map(toScreen);
+      overlayCtx.save();
+      overlayCtx.strokeStyle = 'rgba(255, 255, 255, 0.55)';
+      overlayCtx.lineWidth = 2;
+      for (const [a, b] of window.HAND_CONNECTIONS) {
+        overlayCtx.beginPath();
+        overlayCtx.moveTo(pts[a].x, pts[a].y);
+        overlayCtx.lineTo(pts[b].x, pts[b].y);
+        overlayCtx.stroke();
+      }
+      overlayCtx.fillStyle = '#38bdf8';
+      for (const p of pts) {
+        overlayCtx.beginPath();
+        overlayCtx.arc(p.x, p.y, 3.2, 0, Math.PI * 2);
+        overlayCtx.fill();
+      }
+      overlayCtx.restore();
+    }
+
+    function onResults(results) {
+      overlayCtx.clearRect(0, 0, overlayCanvas.width, overlayCanvas.height);
+      const lm = results.multiHandLandmarks?.[0];
+
+      if (!lm) {
+        setMode('NO HAND');
+        smoothTip = null;
+        smoothPalm = null;
+        resetStroke();
+        clearHoverSelection();
+        return;
+      }
+
+      if (showSkeleton) drawSkeleton(lm);
+
+      const mode = classifyGesture(lm);
+      setMode(mode);
+
+      smoothTip = smoothPoint(smoothTip, toScreen(lm[8]));
+      const palmRaw = toScreen({
+        x: (lm[0].x + lm[5].x + lm[9].x + lm[13].x + lm[17].x) / 5,
+        y: (lm[0].y + lm[5].y + lm[9].y + lm[13].y + lm[17].y) / 5,
+      });
+      smoothPalm = smoothPoint(smoothPalm, palmRaw);
+
+      if (mode === 'ERASE') {
+        resetStroke();
+        clearHoverSelection();
+        const radius = Math.max(24, brushSize * 3.2);
+
+        drawCtx.save();
+        drawCtx.globalCompositeOperation = 'destination-out';
+        drawCtx.beginPath();
+        drawCtx.arc(smoothPalm.x, smoothPalm.y, radius, 0, Math.PI * 2);
+        drawCtx.fill();
+        drawCtx.restore();
+
+        overlayCtx.save();
+        overlayCtx.strokeStyle = '#f87171';
+        overlayCtx.fillStyle = 'rgba(248, 113, 113, 0.16)';
+        overlayCtx.lineWidth = 2.5;
+        overlayCtx.beginPath();
+        overlayCtx.arc(smoothPalm.x, smoothPalm.y, radius, 0, Math.PI * 2);
+        overlayCtx.fill();
+        overlayCtx.stroke();
+        overlayCtx.restore();
+        return;
+      }
+
+      if (mode === 'SIZE') {
+        resetStroke();
+        clearHoverSelection();
+        const handScale = Math.max(0.05, dist(lm[0], lm[9]));
+        const t = Math.min(1, Math.max(0, (dist(lm[4], lm[8]) / handScale - 0.2) / 0.8));
+        setBrushSize(2 + t * 26);
+
+        const thumbPt = toScreen(lm[4]);
+        const midPt = { x: (thumbPt.x + smoothTip.x) / 2, y: (thumbPt.y + smoothTip.y) / 2 };
+        overlayCtx.save();
+        overlayCtx.strokeStyle = activeColor;
+        overlayCtx.lineWidth = 2;
+        overlayCtx.beginPath();
+        overlayCtx.moveTo(thumbPt.x, thumbPt.y);
+        overlayCtx.lineTo(smoothTip.x, smoothTip.y);
+        overlayCtx.stroke();
+        overlayCtx.beginPath();
+        overlayCtx.arc(midPt.x, midPt.y, brushSize / 2, 0, Math.PI * 2);
+        overlayCtx.fillStyle = activeColor;
+        overlayCtx.fill();
+        overlayCtx.strokeStyle = '#ffffff';
+        overlayCtx.stroke();
+        overlayCtx.restore();
+        return;
+      }
+
+      const overToolbar = handleSwatchHover(smoothTip);
+
+      if (mode === 'DRAW' && !overToolbar) {
+        drawSmoothSegment(smoothTip);
+      } else {
+        resetStroke();
+      }
+
+      overlayCtx.save();
+      overlayCtx.beginPath();
+      overlayCtx.arc(smoothTip.x, smoothTip.y, Math.max(5, brushSize / 2 + 2), 0, Math.PI * 2);
+      overlayCtx.fillStyle = mode === 'DRAW' ? activeColor : 'rgba(255, 255, 255, 0.25)';
+      overlayCtx.fill();
+      overlayCtx.lineWidth = 2;
+      overlayCtx.strokeStyle = '#ffffff';
+      overlayCtx.stroke();
+      overlayCtx.restore();
+    }
+
+    let hands = null;
+    if (window.Hands) {
+      hands = new window.Hands({
+        locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4/${file}`,
+      });
+      hands.setOptions({
+        maxNumHands: 1,
+        modelComplexity: 1,
+        minDetectionConfidence: 0.6,
+        minTrackingConfidence: 0.6,
+      });
+      hands.onResults(onResults);
+    }
+
+    async function processFrame() {
+      if (hands && video.readyState >= 2 && !busy) {
+        busy = true;
+        try {
+          await hands.send({ image: video });
+        } finally {
+          busy = false;
+        }
+      }
+      requestAnimationFrame(processFrame);
+    }
+
+    function showError(title, msg, canRetry = true) {
+      statusTitle.textContent = title;
+      statusMsg.textContent = msg;
+      retryBtn.hidden = !canRetry;
+      statusCard.hidden = false;
+      setMode('NO HAND');
+    }
+
+    async function startCamera() {
+      if (!hands) {
+        showError('MediaPipe Hands failed to load', 'Check your internet connection so the MediaPipe CDN script can load.', false);
+        return;
+      }
+      statusTitle.textContent = 'Starting camera & hand tracking…';
+      statusMsg.textContent = 'Please allow webcam access when prompted.';
+      retryBtn.hidden = true;
+      statusCard.hidden = false;
+
+      if (!navigator.mediaDevices?.getUserMedia) {
+        showError(
+          'Camera API unavailable',
+          'Open this page over http://localhost or HTTPS in a modern browser to use the webcam.',
+          false
+        );
+        return;
+      }
+
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: 'user', width: { ideal: 1280 }, height: { ideal: 720 } },
+          audio: false,
+        });
+        video.srcObject = stream;
+        await video.play();
+        statusCard.hidden = true;
+        requestAnimationFrame(processFrame);
+      } catch (err) {
+        const denied = err.name === 'NotAllowedError' || err.name === 'PermissionDeniedError';
+        showError(
+          denied ? 'Webcam permission denied' : 'Unable to access webcam',
+          denied
+            ? 'Camera access was blocked. Allow webcam permission in your browser site settings, then click Retry.'
+            : `${err.name}: ${err.message || 'Check that a camera is connected and not used by another app.'}`,
+          true
+        );
+      }
+    }
+
+    retryBtn.addEventListener('click', startCamera);
+    startCamera();
+  </script>
+</body>
+</html>
